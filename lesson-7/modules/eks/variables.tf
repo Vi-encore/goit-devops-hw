@@ -14,9 +14,16 @@ variable "subnet_ids" {
   type        = list(string)
 }
 
+variable "auto_mode" {
+  description = "EKS Auto Mode: вузли, мережу подів і балансувальники веде AWS (node_* змінні тоді не використовуються)"
+  type        = bool
+  default     = false
+}
+
 variable "node_subnet_ids" {
-  description = "Підмережі для вузлів (зазвичай приватні)"
+  description = "Підмережі для вузлів (зазвичай приватні; лише без Auto Mode)"
   type        = list(string)
+  default     = []
 }
 
 variable "node_instance_type" {

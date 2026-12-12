@@ -14,8 +14,13 @@ output "cluster_version" {
 }
 
 output "node_group_name" {
-  description = "Ім'я групи вузлів"
-  value       = aws_eks_node_group.this.node_group_name
+  description = "Ім'я групи вузлів (null в Auto Mode)"
+  value       = one(aws_eks_node_group.this[*].node_group_name)
+}
+
+output "auto_mode" {
+  description = "Чи увімкнено EKS Auto Mode"
+  value       = var.auto_mode
 }
 
 output "cluster_role_arn" {

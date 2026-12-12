@@ -4,7 +4,7 @@ Terraform-проєкт і Helm-чарт, що розгортають у AWS (р�
 
 - **VPC** з ДЗ5 (3 публічні + 3 приватні підмережі, NAT) — з тегами для Kubernetes;
 - **ECR-репозиторій** для Docker-образу Django з ДЗ4;
-- **EKS-кластер** у цій VPC: 2 вузли `t3.small` у приватних підмережах + аддон `metrics-server`;
+- **EKS-кластер** у цій VPC в режимі **EKS Auto Mode** (вузли під поди створює AWS) + аддон `metrics-server`;
 - **Helm-чарт `django-app`**: Deployment, Service `LoadBalancer`, HPA (2–6 подів при CPU > 70%), ConfigMap зі змінними з ДЗ4, а також Secret і PostgreSQL.
 
 ## Структура проєкту
@@ -40,37 +40,40 @@ lesson-7/
 
 ## Модуль `eks`
 
+Модуль підтримує два режими (змінна `auto_mode`) і два способи отримати IAM-ролі (створити або взяти готові).
+
 | Ресурс | Призначення |
 |---|---|
-| `aws_iam_role.cluster` + `AmazonEKSClusterPolicy` | Роль, від імені якої EKS керує ресурсами AWS (мережеві інтерфейси, балансувальники) |
-| `aws_eks_cluster` | Control plane Kubernetes у публічних і приватних підмережах VPC. API доступний ззовні (для `kubectl`); хто створив кластер — одразу має права адміністратора (access entries) |
-| `aws_iam_role.node` + 3 політики | Роль EC2-вузлів: приєднання до кластера (`AmazonEKSWorkerNodePolicy`), мережа подів (`AmazonEKS_CNI_Policy`), завантаження образів з ECR (`AmazonEC2ContainerRegistryReadOnly`) |
-| `aws_eks_node_group` | Керована AWS група вузлів: 2 × `t3.small` (від 2 до 3) у приватних підмережах — назовні ходять через NAT |
+| `aws_iam_role.cluster` + політики | Роль, від імені якої EKS керує ресурсами AWS. Створюється, лише якщо не задано `existing_cluster_role_name` |
+| `aws_iam_role.node` + політики | Роль EC2-вузлів. Створюється, лише якщо не задано `existing_node_role_name` |
+| `data "aws_iam_role"` | Читає готову роль за іменем — Terraform нею не керує і під час `destroy` не видаляє |
+| `aws_eks_cluster` | Control plane Kubernetes у приватних підмережах. API доступний ззовні (для `kubectl`); хто створив кластер — одразу адміністратор (access entries). В Auto Mode увімкнені `compute_config`, `elastic_load_balancing`, `block_storage` |
+| `aws_eks_node_group` | Лише без Auto Mode: керована група вузлів (`t3.small`, 2–3 шт.) |
 | `aws_eks_addon` `metrics-server` | Збирає метрики CPU/пам'яті подів — без нього HPA не працює |
 
-Змінні: `cluster_name`, `cluster_version` (за замовчуванням — актуальна версія EKS), `subnet_ids`, `node_subnet_ids`, `node_instance_type`, `node_desired_size`, `node_min_size`, `node_max_size`, `existing_cluster_role_name`, `existing_node_role_name`.
-Виводи: `cluster_name`, `cluster_endpoint`, `cluster_version`, `node_group_name`, `cluster_role_arn`, `node_role_arn`.
+Політики ролей залежно від режиму:
 
-### Готові IAM-ролі замість створення
-
-У спільному навчальному акаунті користувач може не мати права `iam:CreateRole` — тоді `terraform apply` падає з `AccessDenied` на `aws_iam_role`. Для цього в модулі є дві необов'язкові змінні:
-
-| Змінна | Якщо не задана (`null`) | Якщо задана |
+| Роль | `auto_mode = false` | `auto_mode = true` |
 |---|---|---|
-| `existing_cluster_role_name` | модуль створює роль кластера і прикріплює `AmazonEKSClusterPolicy` | береться наявна роль (через `data "aws_iam_role"`), нова не створюється |
-| `existing_node_role_name` | модуль створює роль вузлів і прикріплює 3 політики | береться наявна роль вузлів |
+| Кластер | `AmazonEKSClusterPolicy` | + `AmazonEKSComputePolicy`, `AmazonEKSBlockStoragePolicy`, `AmazonEKSLoadBalancingPolicy`, `AmazonEKSNetworkingPolicy` |
+| Вузли | `AmazonEKSWorkerNodePolicy`, `AmazonEKS_CNI_Policy`, `AmazonEC2ContainerRegistryReadOnly` | `AmazonEKSWorkerNodeMinimalPolicy`, `AmazonEC2ContainerRegistryPullOnly` |
 
-Використання — розкоментувати в `main.tf`:
+Змінні: `cluster_name`, `cluster_version` (за замовчуванням — актуальна версія EKS), `subnet_ids`, `auto_mode`, `existing_cluster_role_name`, `existing_node_role_name`; для звичайного режиму — `node_subnet_ids`, `node_instance_type`, `node_desired_size`, `node_min_size`, `node_max_size`.
+Виводи: `cluster_name`, `cluster_endpoint`, `cluster_version`, `auto_mode`, `node_group_name`, `cluster_role_arn`, `node_role_arn`.
 
-```hcl
-module "eks" {
-  # ...
-  existing_cluster_role_name = "<роль кластера>"
-  existing_node_role_name    = "<роль вузлів>"
-}
-```
+### Чому EKS Auto Mode і готові ролі
 
-Для готових ролей потрібні лише права `iam:GetRole` та `iam:PassRole`.
+Проєкт розгортається в **спільному навчальному AWS-акаунті**, де мій IAM-користувач **не має права `iam:CreateRole`**: перший `terraform apply` упав з `AccessDenied` на створенні ролей кластера й вузлів. Без IAM-ролей EKS-кластер створити неможливо, тому модуль навчився брати **готові ролі** акаунта (`existing_cluster_role_name`, `existing_node_role_name`) — для цього потрібні лише `iam:GetRole` та `iam:PassRole`.
+
+Готові EKS-ролі в акаунті (`focc-eks-cluster-role`, `focc-eks-node-role`) налаштовані саме під **Auto Mode**: у ролі вузлів є `AmazonEKSWorkerNodeMinimalPolicy`, але немає `AmazonEKS_CNI_Policy`. Зі звичайною групою вузлів така роль не працює — мережевий плагін (VPC CNI) не зможе видати подам IP-адреси, і вузли залишаться `NotReady`. В Auto Mode мережу подів веде сам AWS, тож цих політик достатньо.
+
+Що дає Auto Mode цьому проєкту:
+
+- **вузли** створюються й видаляються автоматично під поди — коли HPA збільшує кількість подів до 6, AWS сам додає потужностей;
+- **Service `LoadBalancer`** обслуговується вбудованим контролером EKS (Network Load Balancer) — окремо ставити AWS Load Balancer Controller не потрібно;
+- мережа подів, kube-proxy і CoreDNS — теж на боці AWS.
+
+Звичайний режим із власними ролями залишився в модулі: достатньо `auto_mode = false` і прибрати `existing_*_role_name` (див. закоментовані рядки в `main.tf`).
 
 **Зміни в модулі `vpc`:** підмережі отримали теги `kubernetes.io/role/elb` (публічні), `kubernetes.io/role/internal-elb` (приватні) і `kubernetes.io/cluster/<ім'я кластера>`. За ними Kubernetes знаходить, у яких підмережах створювати LoadBalancer.
 
@@ -85,7 +88,7 @@ module "eks" {
 | `configmap.yaml` | `<release>-config`: змінні з `values.yaml → config` (`DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`) + `POSTGRES_HOST` = ім'я Service бази |
 | `secret.yaml` | `<release>-secret`: `POSTGRES_PASSWORD`, `DJANGO_SECRET_KEY` — паролі не зберігаються в ConfigMap |
 | `deployment.yaml` | `<release>-django`: образ з ECR, усі змінні через `envFrom` (ConfigMap + Secret), `readinessProbe`, `resources.requests.cpu` для HPA. Init-контейнер чекає готовності PostgreSQL |
-| `service.yaml` | `<release>-django` типу `LoadBalancer`: порт 80 → 8000 контейнера, AWS видає публічну адресу |
+| `service.yaml` | `<release>-django` типу `LoadBalancer`: порт 80 → 8000 контейнера. `loadBalancerClass: eks.amazonaws.com/nlb` + анотація `internet-facing` — EKS Auto Mode створює публічний NLB (без анотації він був би внутрішнім) |
 | `hpa.yaml` | `autoscaling/v2`: від 2 до 6 подів, ціль — 70% CPU від `requests` |
 | `postgres.yaml` | PostgreSQL 16 (Deployment + Service `ClusterIP`), бере ті самі змінні з ConfigMap і Secret. Дані в `emptyDir` — для навчального проєкту |
 
@@ -146,7 +149,7 @@ terraform plan                  # No changes
 
 ```bash
 aws eks update-kubeconfig --region us-west-2 --name lesson-7-eks-vm2026
-kubectl get nodes               # 2 вузли в статусі Ready
+kubectl get nodes               # Auto Mode: вузли з'являються, коли є поди (спершу — під metrics-server)
 kubectl top nodes               # metrics-server працює
 ```
 
@@ -192,10 +195,10 @@ helm list
 kubectl get pods,svc,hpa,configmap
 kubectl describe configmap django-app-config
 kubectl exec deploy/django-app-django -- env | grep -E 'DJANGO|POSTGRES'   # змінні з ConfigMap у поді
-kubectl get svc django-app-django   # EXTERNAL-IP — адреса LoadBalancer
+kubectl get svc django-app-django   # EXTERNAL-IP — DNS-ім'я NLB (…elb.us-west-2.amazonaws.com)
 ```
 
-Через 1–3 хв відкрити в браузері `http://<EXTERNAL-IP>` — сторінка показує, що Django працює і є підключення до PostgreSQL.
+Через 2–5 хв (поки NLB стане активним) відкрити в браузері `http://<EXTERNAL-IP>` — сторінка показує, що Django працює і є підключення до PostgreSQL.
 
 ### 6. Перевірка HPA (навантаження)
 
