@@ -59,6 +59,10 @@ module "eks" {
   node_desired_size  = 2
   node_min_size      = 2
   node_max_size      = 3
+
+  # Якщо немає прав на iam:CreateRole — вказати імена готових ролей:
+  # existing_cluster_role_name = "<роль кластера>"
+  # existing_node_role_name    = "<роль вузлів>"
 }
 
 # Ім'я кластера потрібне і модулю vpc (теги), і модулю eks

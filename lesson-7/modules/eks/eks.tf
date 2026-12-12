@@ -1,7 +1,27 @@
+# --- IAM-ролі: створюємо свої або беремо готові ---
+# Якщо задано existing_*_role_name — роль не створюється (потрібне лише iam:PassRole)
+
+data "aws_iam_role" "existing_cluster" {
+  count = var.existing_cluster_role_name != null ? 1 : 0
+  name  = var.existing_cluster_role_name
+}
+
+data "aws_iam_role" "existing_node" {
+  count = var.existing_node_role_name != null ? 1 : 0
+  name  = var.existing_node_role_name
+}
+
+locals {
+  # one() повертає null для порожнього списку — тож береться та роль, що існує
+  cluster_role_arn = coalesce(one(data.aws_iam_role.existing_cluster[*].arn), one(aws_iam_role.cluster[*].arn))
+  node_role_arn    = coalesce(one(data.aws_iam_role.existing_node[*].arn), one(aws_iam_role.node[*].arn))
+}
+
 # --- IAM-роль кластера: від її імені EKS керує ресурсами AWS ---
 
 resource "aws_iam_role" "cluster" {
-  name = "${var.cluster_name}-cluster-role"
+  count = var.existing_cluster_role_name == null ? 1 : 0
+  name  = "${var.cluster_name}-cluster-role"
 
   # Хто може "вдягнути" роль — сервіс EKS
   assume_role_policy = jsonencode({
@@ -15,7 +35,8 @@ resource "aws_iam_role" "cluster" {
 }
 
 resource "aws_iam_role_policy_attachment" "cluster_policy" {
-  role       = aws_iam_role.cluster.name
+  count      = var.existing_cluster_role_name == null ? 1 : 0
+  role       = aws_iam_role.cluster[0].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"
 }
 
@@ -24,7 +45,7 @@ resource "aws_iam_role_policy_attachment" "cluster_policy" {
 resource "aws_eks_cluster" "this" {
   name     = var.cluster_name
   version  = var.cluster_version # null — актуальна версія за замовчуванням
-  role_arn = aws_iam_role.cluster.arn
+  role_arn = local.cluster_role_arn
 
   vpc_config {
     subnet_ids              = var.subnet_ids
@@ -44,7 +65,8 @@ resource "aws_eks_cluster" "this" {
 # --- IAM-роль вузлів (EC2-машин, на яких працюють поди) ---
 
 resource "aws_iam_role" "node" {
-  name = "${var.cluster_name}-node-role"
+  count = var.existing_node_role_name == null ? 1 : 0
+  name  = "${var.cluster_name}-node-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -58,13 +80,13 @@ resource "aws_iam_role" "node" {
 
 # Вузол у кластері, мережа подів (CNI) і pull образів з ECR
 resource "aws_iam_role_policy_attachment" "node" {
-  for_each = toset([
+  for_each = var.existing_node_role_name == null ? toset([
     "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
     "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy",
     "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",
-  ])
+  ]) : toset([])
 
-  role       = aws_iam_role.node.name
+  role       = aws_iam_role.node[0].name
   policy_arn = each.value
 }
 
@@ -73,7 +95,7 @@ resource "aws_iam_role_policy_attachment" "node" {
 resource "aws_eks_node_group" "this" {
   cluster_name    = aws_eks_cluster.this.name
   node_group_name = "${var.cluster_name}-nodes"
-  node_role_arn   = aws_iam_role.node.arn
+  node_role_arn   = local.node_role_arn
   subnet_ids      = var.node_subnet_ids
   instance_types  = [var.node_instance_type]
 

@@ -48,8 +48,29 @@ lesson-7/
 | `aws_eks_node_group` | Керована AWS група вузлів: 2 × `t3.small` (від 2 до 3) у приватних підмережах — назовні ходять через NAT |
 | `aws_eks_addon` `metrics-server` | Збирає метрики CPU/пам'яті подів — без нього HPA не працює |
 
-Змінні: `cluster_name`, `cluster_version` (за замовчуванням — актуальна версія EKS), `subnet_ids`, `node_subnet_ids`, `node_instance_type`, `node_desired_size`, `node_min_size`, `node_max_size`.
-Виводи: `cluster_name`, `cluster_endpoint`, `cluster_version`, `node_group_name`.
+Змінні: `cluster_name`, `cluster_version` (за замовчуванням — актуальна версія EKS), `subnet_ids`, `node_subnet_ids`, `node_instance_type`, `node_desired_size`, `node_min_size`, `node_max_size`, `existing_cluster_role_name`, `existing_node_role_name`.
+Виводи: `cluster_name`, `cluster_endpoint`, `cluster_version`, `node_group_name`, `cluster_role_arn`, `node_role_arn`.
+
+### Готові IAM-ролі замість створення
+
+У спільному навчальному акаунті користувач може не мати права `iam:CreateRole` — тоді `terraform apply` падає з `AccessDenied` на `aws_iam_role`. Для цього в модулі є дві необов'язкові змінні:
+
+| Змінна | Якщо не задана (`null`) | Якщо задана |
+|---|---|---|
+| `existing_cluster_role_name` | модуль створює роль кластера і прикріплює `AmazonEKSClusterPolicy` | береться наявна роль (через `data "aws_iam_role"`), нова не створюється |
+| `existing_node_role_name` | модуль створює роль вузлів і прикріплює 3 політики | береться наявна роль вузлів |
+
+Використання — розкоментувати в `main.tf`:
+
+```hcl
+module "eks" {
+  # ...
+  existing_cluster_role_name = "<роль кластера>"
+  existing_node_role_name    = "<роль вузлів>"
+}
+```
+
+Для готових ролей потрібні лише права `iam:GetRole` та `iam:PassRole`.
 
 **Зміни в модулі `vpc`:** підмережі отримали теги `kubernetes.io/role/elb` (публічні), `kubernetes.io/role/internal-elb` (приватні) і `kubernetes.io/cluster/<ім'я кластера>`. За ними Kubernetes знаходить, у яких підмережах створювати LoadBalancer.
 

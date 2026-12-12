@@ -42,3 +42,16 @@ variable "node_max_size" {
   type        = number
   default     = 3
 }
+
+# Готові ролі — коли немає прав на iam:CreateRole (null — модуль створює ролі сам)
+variable "existing_cluster_role_name" {
+  description = "Ім'я наявної IAM-ролі кластера (null — створити нову)"
+  type        = string
+  default     = null
+}
+
+variable "existing_node_role_name" {
+  description = "Ім'я наявної IAM-ролі вузлів (null — створити нову)"
+  type        = string
+  default     = null
+}
