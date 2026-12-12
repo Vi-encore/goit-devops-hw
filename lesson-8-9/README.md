@@ -189,7 +189,7 @@ read -rs TF_VAR_github_token && export TF_VAR_github_token
 sed -i 's/^/# /' backend.tf          # тимчасово вимкнути S3-бекенд
 terraform init
 
-terraform apply -target=module.eks   # VPC + EKS + вузли, ~15–20 хв
+terraform apply -target=module.vpc -target=module.eks   # VPC + EKS + вузли, ~15–25 хв
 terraform apply                      # S3, ECR, Jenkins, Argo CD, ~5–10 хв
 
 git checkout backend.tf              # повернути бекенд
@@ -202,7 +202,7 @@ terraform output
 | Команда | Що робить |
 |---|---|
 | `terraform init` | Завантажує провайдери (aws, helm, kubernetes), підключає модулі й бекенд |
-| `terraform apply -target=module.eks` | Створює лише кластер і все, від чого він залежить (VPC) |
+| `terraform apply -target=module.vpc -target=module.eks` | Створює мережу і кластер. `module.vpc` потрібен явно: з одним `-target=module.eks` Terraform бере лише VPC і приватні підмережі, на які посилається EKS, — без NAT і маршрутів вузли не підключаться до кластера |
 | `terraform apply` | Створює решту: ECR, S3, Jenkins, Argo CD |
 | `terraform output` | Адреси Jenkins і Argo CD, команди для паролів, URL ECR |
 | `terraform destroy` | Видаляє все (див. розділ «Видалення») |
