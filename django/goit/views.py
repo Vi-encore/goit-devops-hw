@@ -16,11 +16,12 @@ def index(request):
 
     html = f"""<!DOCTYPE html>
 <html lang="uk">
-<head><meta charset="utf-8"><title>GoIT · Django + PostgreSQL + Nginx</title></head>
+<head><meta charset="utf-8"><title>GoIT · Django + PostgreSQL</title></head>
 <body style="font-family: sans-serif; margin: 3rem;">
-  <h1>Django + PostgreSQL + Nginx</h1>
-  <p>✅ Django працює через Nginx</p>
+  <h1>Django + PostgreSQL</h1>
+  <p>✅ Django працює</p>
   <p>{db_line}</p>
+  <p>🚀 Розгорнуто через CI/CD: Jenkins → ECR → Argo CD</p>
 </body>
 </html>"""
     return HttpResponse(html, status=status)
