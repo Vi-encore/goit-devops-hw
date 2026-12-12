@@ -4,6 +4,10 @@ Repo for DevOps CI/CD training course in Goit
 # Мій власний мікросервісний проєкт  
 Це репозиторій для навчального проєкту в межах курсу "DevOps CI/CD".  
 
+## Lesson 8-9 — CI/CD: Jenkins + Argo CD
+
+Jenkins (Kaniko → ECR → тег у GitOps-репозиторії) і Argo CD (автосинхронізація Helm-чарта) в EKS, усе встановлює Terraform — у папці [`lesson-8-9/`](lesson-8-9/), документація зі схемою CI/CD: [lesson-8-9/README.md](lesson-8-9/README.md).
+
 ## Lesson 7 — Kubernetes (EKS) + Helm
 
 EKS-кластер у VPC з ДЗ5, образ Django з ДЗ4 в ECR і Helm-чарт (Deployment, Service LoadBalancer, HPA, ConfigMap) — у папці [`lesson-7/`](lesson-7/), документація: [lesson-7/README.md](lesson-7/README.md).

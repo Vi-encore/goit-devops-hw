@@ -1,0 +1,88 @@
+// CI-частина: збірка образу Kaniko -> push в ECR -> новий тег у GitOps-репозиторії.
+// Далі Argo CD сам помічає коміт і оновлює застосунок у кластері (CD).
+// Параметри ECR_REPOSITORY, GITOPS_REPO_URL, GITOPS_BRANCH, CHART_PATH задає Terraform (JCasC).
+
+pipeline {
+  agent {
+    kubernetes {
+      // Под агента: jnlp (додає Jenkins) + kaniko + git
+      yaml '''
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: kaniko
+      image: gcr.io/kaniko-project/executor:v1.23.2-debug   # debug — є shell для кроків sh
+      command: ["/busybox/cat"]
+      tty: true
+      volumeMounts:
+        - name: docker-config
+          mountPath: /kaniko/.docker   # config.json з токеном ECR
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+    - name: git
+      image: alpine/git:latest
+      command: ["cat"]
+      tty: true
+  volumes:
+    - name: docker-config
+      secret:
+        secretName: ecr-docker-config
+'''
+    }
+  }
+
+  environment {
+    IMAGE_TAG = "v${BUILD_NUMBER}" // кожен білд — новий тег
+  }
+
+  stages {
+    stage('Build & push image') {
+      steps {
+        container('kaniko') {
+          // Контекст — папка django/ з Dockerfile (код уже склонований у workspace)
+          sh '''
+            /kaniko/executor \
+              --context "dir://${WORKSPACE}/django" \
+              --dockerfile "${WORKSPACE}/django/Dockerfile" \
+              --destination "${ECR_REPOSITORY}:${IMAGE_TAG}"
+          '''
+        }
+      }
+    }
+
+    stage('Update tag in GitOps repo') {
+      steps {
+        container('git') {
+          withCredentials([usernamePassword(credentialsId: 'github-token',
+                                            usernameVariable: 'GIT_USER',
+                                            passwordVariable: 'GIT_TOKEN')]) {
+            sh '''
+              rm -rf gitops
+              git clone --branch "${GITOPS_BRANCH}" \
+                "https://${GIT_USER}:${GIT_TOKEN}@${GITOPS_REPO_URL#https://}" gitops
+              cd gitops
+
+              # Міняємо лише image.tag (рядок "  tag: ..." у блоці image)
+              sed -i "s/^  tag: .*/  tag: \\"${IMAGE_TAG}\\"/" "${CHART_PATH}/values.yaml"
+              grep -n "tag:" "${CHART_PATH}/values.yaml"
+
+              git config user.name "Jenkins CI"
+              git config user.email "jenkins@ci.local"
+              git add "${CHART_PATH}/values.yaml"
+              # Тег уже такий самий (напр. після перезапуску Jenkins номери білдів знову з 1) — нічого пушити
+              if git diff --cached --quiet; then
+                echo "Tag ${IMAGE_TAG} is already in the GitOps repo"
+              else
+                git commit -m "ci: django image ${IMAGE_TAG}"
+                git push origin "${GITOPS_BRANCH}"
+              fi
+            '''
+          }
+        }
+      }
+    }
+  }
+}

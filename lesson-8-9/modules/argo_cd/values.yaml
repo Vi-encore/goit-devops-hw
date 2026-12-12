@@ -1,0 +1,16 @@
+# Кастомна конфігурація Argo CD (решта — значення чарта за замовчуванням)
+
+configs:
+  params:
+    # UI по HTTP через LoadBalancer (без власного TLS-сертифіката)
+    server.insecure: true
+
+server:
+  service:
+    type: LoadBalancer   # публічна адреса для UI
+
+# Не потрібні для ДЗ — менше подів на вузлах
+dex:
+  enabled: false          # вхід через GitHub/SSO; лишаємо логін admin
+notifications:
+  enabled: false
