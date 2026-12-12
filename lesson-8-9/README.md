@@ -107,7 +107,7 @@ lesson-8-9/
 - **Плагін `job-dsl`** понад стандартні (`kubernetes`, `workflow-aggregator`, `git`, `configuration-as-code`).
 - **JCasC (Jenkins Configuration as Code):**
   - креденшел `github-token` (username + password з Kubernetes Secret);
-  - pipeline-джоба `django-ci`: Jenkinsfile береться з `lesson-8-9/Jenkinsfile` гілки `lesson-8-9`. Параметри `ECR_REPOSITORY`, `GITOPS_REPO_URL`, `GITOPS_BRANCH`, `CHART_PATH` отримують значення за замовчуванням з Terraform. Тригер `pollSCM` раз на 5 хв перевіряє, чи є нові коміти.
+  - pipeline-джоба `django-ci`: Jenkinsfile береться з `lesson-8-9/Jenkinsfile` гілки `lesson-8-9`. Параметри `ECR_REPOSITORY`, `GITOPS_REPO_URL`, `GITOPS_BRANCH`, `CHART_PATH` отримують значення за замовчуванням з Terraform. Тригер `pollSCM` раз на 5 хв перевіряє, чи є нові коміти (перший білд він запускає одразу після створення джоби).
 - **Kubernetes agent:** чарт налаштовує Kubernetes cloud, тож кожен білд — окремий под у namespace `jenkins`. Сам под описаний у `Jenkinsfile`: `jnlp` (додає Jenkins) + `kaniko` + `git`.
 
 ### `Jenkinsfile`
@@ -229,7 +229,7 @@ eval "$(terraform output -raw jenkins_admin_password_command)"   # пароль 
 ```
 
 1. Відкрити `jenkins_url`, увійти як `admin`.
-2. Джоба **`django-ci`** уже є (її створив JCasC) → **Build with Parameters** → **Build**. Перший білд запускається вручну, далі `pollSCM` сам запускає білд після нових комітів у `lesson-8-9`.
+2. Джоба **`django-ci`** уже є (її створив JCasC), а білд **#1** уже пройшов або йде: `pollSCM` бачить, що білдів ще не було, і запускає перший сам («Started by an SCM change»). Далі він сам запускає білд після кожного нового коміту в `lesson-8-9`. Вручну — **Build with Parameters** → **Build**.
 3. Поки йде білд, видно под-агент:
    ```bash
    kubectl get pods -n jenkins       # django-ci-1-xxxxx з 3 контейнерами
