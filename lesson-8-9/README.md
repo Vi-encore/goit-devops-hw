@@ -165,17 +165,7 @@ Application `django-app`:
 
 ### 0. Підготовка (один раз)
 
-**GitOps-репозиторій.** На GitHub: New repository → `goit-devops-argo`, **Public**, з README (щоб була гілка `main`). Потім покласти в нього чарт (на своєму комп'ютері, де налаштований git push):
-
-```bash
-git clone https://github.com/Vi-encore/goit-devops-argo.git
-mkdir -p goit-devops-argo/charts
-cp -r goit-devops-hw/lesson-8-9/charts/django-app goit-devops-argo/charts/
-cd goit-devops-argo
-git add charts
-git commit -m "Add django-app Helm chart"
-git push origin main
-```
+**GitOps-репозиторій** уже створено: **https://github.com/Vi-encore/goit-devops-argo** (публічний, гілка `main`, у ньому `charts/django-app` з тегом `v0`). Для іншого акаунта його можна створити так само: публічний репозиторій з копією `lesson-8-9/charts/django-app` у `charts/django-app`, а URL передати в змінну `gitops_repo_url`.
 
 **Токен GitHub.** Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token: Only select repositories → `goit-devops-argo`, Repository permissions → **Contents: Read and write**, Expiration 7 днів.
 
