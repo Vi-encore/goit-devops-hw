@@ -192,7 +192,9 @@ helm list
 ```bash
 kubectl get pods,svc,hpa,configmap
 kubectl describe configmap django-app-config
-kubectl exec deploy/django-app-django -- env | grep -E 'DJANGO|POSTGRES'   # змінні з ConfigMap у поді
+# Змінні з ConfigMap у поді (лише вони — без паролів і ключів із Secret)
+kubectl exec deploy/django-app-django -c django -- env \
+  | grep -E '^(DJANGO_DEBUG|DJANGO_ALLOWED_HOSTS|POSTGRES_HOST|POSTGRES_PORT|POSTGRES_DB|POSTGRES_USER)='
 kubectl get svc django-app-django   # EXTERNAL-IP — DNS-ім'я балансувальника (…elb.amazonaws.com)
 ```
 
