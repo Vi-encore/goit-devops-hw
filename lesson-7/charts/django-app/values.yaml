@@ -1,0 +1,56 @@
+# --- Образ Django з ECR ---
+image:
+  # URL репозиторію: terraform output -raw ecr_repository_url
+  repository: ""
+  tag: "v1"
+  pullPolicy: IfNotPresent
+
+# Скільки подів на старті (далі кількістю керує HPA)
+replicaCount: 2
+
+# --- Service ---
+service:
+  type: LoadBalancer   # AWS створює балансувальник з публічною адресою
+  port: 80             # порт балансувальника
+  targetPort: 8000     # порт Django в контейнері
+
+# Ресурси пода; requests.cpu обов'язковий для HPA — 70% рахуються від нього
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# --- ConfigMap: змінні середовища з ДЗ4 ---
+# POSTGRES_HOST додається автоматично (ім'я Service бази в цьому релізі)
+config:
+  DJANGO_DEBUG: "0"
+  DJANGO_ALLOWED_HOSTS: "*"   # адреса LoadBalancer наперед невідома
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "goit"
+  POSTGRES_USER: "goit"
+
+# --- Secret: паролі не кладемо в ConfigMap ---
+# Для реального запуску змінюйте через --set secrets.POSTGRES_PASSWORD=...
+secrets:
+  POSTGRES_PASSWORD: "goit_password"
+  DJANGO_SECRET_KEY: "django-insecure-dev-only-key"
+
+# --- HPA ---
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+# --- PostgreSQL усередині кластера ---
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  # Дані в emptyDir — зникають разом з подом; для навчального проєкту достатньо
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi

@@ -1,0 +1,13 @@
+# Зовнішній доступ до Django через балансувальник AWS
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-django
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: {{ .Release.Name }}-django
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
