@@ -170,7 +170,7 @@ Application `django-app`:
 
 | Етап | Що відбулося |
 |---|---|
-| `terraform apply` | 22 ресурси (VPC + EKS), потім ще 13 (S3, ECR, Jenkins, Argo CD) |
+| `terraform apply` | VPC + EKS (21 ресурс; 22-й, аддон EBS CSI, не запустився — див. обмеження), потім ще 13 (S3, ECR, Jenkins, Argo CD) |
 | Білд #1 | Запустив `pollSCM` одразу після створення джоби, 1 хв 52 с: образ `v1` в ECR, коміт `ci: django image v1` у `goit-devops-argo` |
 | Argo CD | Сам синхронізував: `v0` (`ImagePullBackOff`) → `v1`, **Synced + Healthy**, сайт працює з PostgreSQL 16 |
 | Повний цикл | Зміна тексту сторінки → push у `lesson-8-9` → білд #2 сам («Started by an SCM change»), 44 с → коміт `ci: django image v2` → Argo CD розгорнув `v2` (Deployment rev 3). Від push до нової версії на сайті ~5 хв без жодних ручних дій |
