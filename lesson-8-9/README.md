@@ -140,7 +140,7 @@ Application `django-app`:
 
 | Що | Чому |
 |---|---|
-| Вузли `t3.medium` × 3 (було `t3.small` × 2) | На t3.small вміщається до 11 подів і 2 ГБ пам'яті. Тепер у кластері системні поди (~14), Argo CD (5), Jenkins (контролер + агент з Kaniko, якому потрібно ~1 ГБ) і застосунок з HPA до 6 подів. t3.medium: до 17 подів і 4 ГБ на вузол |
+| Вузли `t3.medium` × 3 (було `t3.small` × 2) | На t3.small вміщається до 11 подів і 2 ГБ пам'яті. Тепер у кластері системні поди (~10), Argo CD (5), Jenkins (контролер + агент з Kaniko, якому потрібно ~1 ГБ) і застосунок з HPA до 6 подів. t3.medium: до 17 подів і 4 ГБ на вузол |
 | `aws_ebs_csi_driver.tf` | Аддон `aws-ebs-csi-driver` за структурою завдання. Встановлюється, лише коли задано `ebs_csi_role_arn` (див. обмеження нижче) |
 | Провайдери `helm` і `kubernetes` у кореневому `main.tf` | Авторизація через `aws eks get-token`: токен береться щоразу, тож не протухає під час довгого apply. У модулях лише `required_providers`: модуль із власним блоком `provider` не можна підключати з `depends_on`, а модулям треба чекати на кластер |
 | Тег у чарті `v0` | Образу з таким тегом немає: до першого білда поди застосунку в `ImagePullBackOff`. Білд №1 пушить `v1` і міняє тег, після чого Argo CD розгортає робочу версію. Добре видно, що розгортання робить саме CD-ланцюжок |
@@ -152,7 +152,7 @@ Application `django-app`:
 
 Проєкт розгортається в спільному навчальному акаунті, де мій IAM-користувач **не має `iam:CreateRole`** і не має access keys. Як і в ДЗ7, кластер працює з готовими ролями `focc-eks-cluster-role` і `focc-eks-managed-node-role`: Terraform їх лише читає, не змінює й не видаляє. Історія рішення — у [README lesson-7](../lesson-7/README.md#чому-готові-ролі-і-чому-не-auto-mode). Для CI/CD це дає ще три наслідки:
 
-1. **Push в ECR із Kaniko.** Зазвичай поду Jenkins дають IAM-роль з правом push (IRSA або Pod Identity), але для цього треба створити роль. Роль вузлів уміє лише pull. Тому Terraform бере тимчасовий токен ECR (`data "aws_ecr_authorization_token"`, діє **12 годин**) і кладе його в Secret `ecr-docker-config`, який монтується в Kaniko як `/kaniko/.docker/config.json`. Якщо токен протух (Kaniko пише `401 Unauthorized`), досить знову виконати `terraform apply`: він візьме новий токен і оновить Secret.
+1. **Push в ECR із Kaniko.** Зазвичай поду Jenkins дають IAM-роль з правом push (IRSA або Pod Identity), але для цього треба створити роль. Роль вузлів уміє лише pull. Тому Terraform бере тимчасовий токен ECR (`data "aws_ecr_authorization_token"`, діє **12 годин**) і кладе його в Secret `ecr-docker-config`, який монтується в Kaniko як `/kaniko/.docker/config.json`. Якщо токен протух (Kaniko падає з помилкою авторизації в ECR), досить знову виконати `terraform apply`: він візьме новий токен і оновить Secret.
 2. **EBS CSI driver вимкнений, Jenkins без постійного диска.** Контролеру драйвера потрібна IAM-роль з `AmazonEBSCSIDriverPolicy` (через IRSA). Перша спроба — аддон без ролі: поди `ebs-csi-node` запустилися, а `ebs-csi-controller` пішов у `CrashLoopBackOff`, аддон завис у `CREATING`. Лог контролера:
    ```
    Failed health check (verify network connection and IAM credentials): dry-run EC2 API call failed:
@@ -165,6 +165,16 @@ Application `django-app`:
    Тому аддон видалено (`aws eks delete-addon`), а в коді він вмикається лише разом із роллю: `enable_ebs_csi_driver = var.ebs_csi_role_arn != null`. В акаунті з правом створювати ролі досить передати ARN ролі в `ebs_csi_role_arn`.
    Наслідок для Jenkins: `persistence.enabled: false`. Налаштування не губляться (їх щоразу відновлює JCasC), губиться лише історія білдів після перезапуску пода Jenkins.
 3. **Токен GitHub** — fine-grained PAT з доступом лише до `goit-devops-argo` (Contents: Read and write) і терміном 7 днів. Передається через змінну середовища `TF_VAR_github_token`, у Git не потрапляє. У стейті Terraform він є (як і будь-які secret-дані Kubernetes), тому стейт у S3 зашифрований.
+
+## Результат перевірки (12.12.2026)
+
+| Етап | Що відбулося |
+|---|---|
+| `terraform apply` | 22 ресурси (VPC + EKS), потім ще 13 (S3, ECR, Jenkins, Argo CD) |
+| Білд #1 | Запустив `pollSCM` одразу після створення джоби, 1 хв 52 с: образ `v1` в ECR, коміт `ci: django image v1` у `goit-devops-argo` |
+| Argo CD | Сам синхронізував: `v0` (`ImagePullBackOff`) → `v1`, **Synced + Healthy**, сайт працює з PostgreSQL 16 |
+| Повний цикл | Зміна тексту сторінки → push у `lesson-8-9` → білд #2 сам («Started by an SCM change»), 44 с → коміт `ci: django image v2` → Argo CD розгорнув `v2` (Deployment rev 3). Від push до нової версії на сайті ~5 хв без жодних ручних дій |
+| Видалення | `kubectl delete application` → `destroy` модулів Jenkins і Argo CD (6) → `destroy` решти (28). Перевірено через AWS CLI: нічого не лишилось |
 
 ## Команди
 
@@ -201,7 +211,7 @@ terraform apply                      # S3, ECR, Jenkins, Argo CD, ~5–10 хв
 
 git checkout backend.tf              # повернути бекенд
 terraform init -migrate-state        # стейт у S3 (yes)
-terraform plan                       # оновить лише Secret з токеном ECR (токен щоразу новий) — це очікувано
+terraform plan                       # може показати оновлення Secret з токеном ECR (токен щоразу новий) — це очікувано
 
 terraform output
 ```
@@ -234,7 +244,7 @@ eval "$(terraform output -raw jenkins_admin_password_command)"   # пароль 
    ```bash
    kubectl get pods -n jenkins       # django-ci-1-xxxxx з 3 контейнерами
    ```
-4. **Console Output** білда: Kaniko `Pushing image to …:v1`, потім `ci: django image v1` і `git push`.
+4. **Console Output** білда: Kaniko `Pushed …/lesson-8-9-ecr-vm2026@sha256:…`, потім `[main …] ci: django image v1`, `main -> main` і `Finished: SUCCESS`. Токен GitHub у логу замаскований (`****`).
 5. Результат:
    ```bash
    aws ecr describe-images --repository-name lesson-8-9-ecr-vm2026 --region us-west-2 \
@@ -250,7 +260,7 @@ eval "$(terraform output -raw argocd_admin_password_command)"     # пароль
 ```
 
 1. Відкрити `argocd_url`, увійти як `admin`.
-2. Application **`django-app`**: до першого білда — `Synced`, але `Degraded`/`Progressing` (тег `v0`, образу немає). Через ~3 хв після білда (або кнопка **Refresh**) — новий коміт, **Synced** + **Healthy**. В Application видно дерево ресурсів: Deployment, ReplicaSet, поди, Service, HPA, ConfigMap, Secret, PostgreSQL.
+2. Application **`django-app`**: до першого білда — `Synced`, але `Progressing` (тег `v0`, образу немає, поди в `ImagePullBackOff`). Білд №1 стартує сам одразу після apply, тож цей стан видно лише перші хвилини. Через ~3 хв після білда (або кнопка **Refresh**) — новий коміт, **Synced** + **Healthy**. В Application видно дерево ресурсів: Deployment, ReplicaSet, поди, Service, HPA, ConfigMap, Secret, PostgreSQL.
 3. Те саме з консолі:
    ```bash
    kubectl get applications -n argocd                               # SYNC STATUS Synced, HEALTH Healthy
@@ -278,15 +288,27 @@ kubectl delete application django-app -n argocd
 kubectl get svc -n django            # No resources found
 
 # Jenkins і Argo CD
-terraform destroy -target=module.argo_cd -target=module.jenkins
+terraform destroy -target=module.argo_cd -target=module.jenkins   # 6 to destroy
 kubectl get svc -A | grep LoadBalancer   # порожньо
 
 # Решта: стейт назад у локальний файл, потім destroy
 sed -i 's/^/# /' backend.tf
 terraform init -migrate-state        # yes
-terraform destroy
+terraform destroy                    # 28 to destroy, ~15 хв
 git checkout backend.tf
 rm -f terraform.tfstate*
+```
+
+Якщо CloudShell перезапускався і `destroy` питає `var.github_token`, можна ввести будь-що: при видаленні токен не використовується.
+
+Перевірка, що нічого не лишилось:
+
+```bash
+aws eks list-clusters --region us-west-2
+aws ec2 describe-vpcs --region us-west-2 --filters Name=tag:Owner,Values=vm2026 --query "Vpcs[].VpcId"
+aws ec2 describe-nat-gateways --region us-west-2 --filter Name=tag:Owner,Values=vm2026 --query "NatGateways[].[NatGatewayId,State]"   # лише deleted
+aws ecr describe-repositories --region us-west-2 --query "repositories[].repositoryName" | grep vm2026
+aws s3 ls | grep vm2026
 ```
 
 Наостанок: видалити токен GitHub (Settings → Fine-grained tokens → Delete). Репозиторій `goit-devops-argo` безкоштовний, його можна лишити.
