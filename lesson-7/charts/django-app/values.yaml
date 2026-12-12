@@ -13,12 +13,13 @@ service:
   type: LoadBalancer   # AWS створює балансувальник з публічною адресою
   port: 80             # порт балансувальника
   targetPort: 8000     # порт Django в контейнері
-  # EKS Auto Mode: балансувальник (NLB) створює сам EKS
-  # Для кластера без Auto Mode — loadBalancerClass: "" і annotations: {}
-  loadBalancerClass: eks.amazonaws.com/nlb
-  annotations:
-    # Без цього Auto Mode робить внутрішній NLB — ззовні сайт не відкриється
-    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+  # Звичайний EKS: балансувальник створює вбудований контролер AWS — додатково нічого не треба.
+  # Для EKS Auto Mode:
+  #   loadBalancerClass: eks.amazonaws.com/nlb
+  #   annotations:
+  #     service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+  loadBalancerClass: ""
+  annotations: {}
 
 # Ресурси пода; requests.cpu обов'язковий для HPA — 70% рахуються від нього
 resources:

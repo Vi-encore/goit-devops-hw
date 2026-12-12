@@ -55,19 +55,19 @@ module "eks" {
   cluster_name = local.cluster_name
   subnet_ids   = module.vpc.private_subnet_ids # кластер і вузли — у приватних підмережах
 
-  # EKS Auto Mode: вузли під поди створює AWS (див. README — чому так)
-  auto_mode = true
+  # Звичайна керована група вузлів (Auto Mode у цьому акаунті не працює — див. README)
+  auto_mode = false
 
   # Немає прав на iam:CreateRole — беремо готові ролі акаунта (лише читаємо, не змінюємо)
   existing_cluster_role_name = "focc-eks-cluster-role"
-  existing_node_role_name    = "focc-eks-node-role"
+  existing_node_role_name    = "focc-eks-managed-node-role"
 
-  # Для звичайного режиму (auto_mode = false) — група вузлів:
-  # node_subnet_ids    = module.vpc.private_subnet_ids
-  # node_instance_type = "t3.small"
-  # node_desired_size  = 2
-  # node_min_size      = 2
-  # node_max_size      = 3
+  # Група вузлів
+  node_subnet_ids    = module.vpc.private_subnet_ids
+  node_instance_type = "t3.small"
+  node_desired_size  = 2
+  node_min_size      = 2
+  node_max_size      = 3
 }
 
 # Ім'я кластера потрібне і модулю vpc (теги), і модулю eks
