@@ -1,5 +1,51 @@
 # goit-devops-hw
 Repo for DevOps CI/CD training course in Goit
 
-# Мій власний мікросервісний проєкт  
-Це репозиторій для навчального проєкту в межах курсу "DevOps CI/CD".  
+# Мій власний мікросервісний проєкт  
+Це репозиторій для навчального проєкту в межах курсу "DevOps CI/CD".  
+
+## Lesson 4 — Django + PostgreSQL + Nginx у Docker
+
+| Сервіс  | Образ                   | Призначення                                       |
+|---------|-------------------------|---------------------------------------------------|
+| `web`   | збирається з `django/`  | Django-застосунок `goit` (порт 8000 у мережі Docker, ім'я `django`) |
+| `db`    | `postgres:16-alpine`    | база даних, дані зберігаються в томі `postgres_data` |
+| `nginx` | `nginx:alpine`          | приймає запити на порту 80 і проксює їх у Django  |
+
+```
+.
+├── django/
+│   ├── Dockerfile          # Python 3.12, залежності з requirements.txt, runserver
+│   ├── requirements.txt    # Django 5.2, psycopg2-binary
+│   ├── manage.py
+│   └── goit/               # проєкт Django (settings.py з налаштуваннями PostgreSQL)
+├── nginx/
+│   └── nginx.conf
+├── docker-compose.yml
+└── .env.example
+```
+
+### Запуск
+
+```bash
+git clone -b lesson-4 https://github.com/Vi-encore/goit-devops-hw.git
+cd goit-devops-hw
+cp .env.example .env        # необов'язково: без .env беруться ті самі значення
+docker compose up -d --build
+```
+
+> З Docker Compose v2 команда пишеться через пробіл (`docker compose`). Зі старим окремим `docker-compose` — `docker-compose up -d`.
+
+### Перевірка
+
+- `docker compose ps` — усі три сервіси `running`, `db` — `healthy`.
+- http://localhost — сторінка показує, що Django працює через Nginx і є підключення до PostgreSQL (з версією сервера).
+- `docker compose logs web` — у логах видно міграції (`Applying ... OK`), тобто Django створив таблиці в PostgreSQL.
+- Адмінка: `docker compose exec web python manage.py createsuperuser`, потім http://localhost/admin.
+
+### Зупинка
+
+```bash
+docker compose down        # зупинити й видалити контейнери (дані БД лишаються в томі)
+docker compose down -v     # те саме + видалити том з даними БД
+```
