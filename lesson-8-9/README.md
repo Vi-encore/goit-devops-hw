@@ -2,7 +2,7 @@
 
 Повний CI/CD-процес для Django-застосунку з ДЗ4. Усе встановлює Terraform в AWS (регіон `us-west-2`):
 
-- **VPC, ECR, EKS** — з ДЗ7 (вузли збільшені до `t3.medium`, додано EBS CSI driver);
+- **VPC, ECR, EKS** — з ДЗ7 (вузли збільшені до `t3.medium`, додано модуль EBS CSI driver — у цьому акаунті вимкнений, див. обмеження);
 - **Jenkins** (Helm-чарт через Terraform) — CI: збирає образ Kaniko, пушить в ECR, оновлює тег у GitOps-репозиторії;
 - **Argo CD** (Helm-чарт через Terraform) — CD: стежить за GitOps-репозиторієм і сам синхронізує застосунок у кластері.
 
@@ -54,7 +54,7 @@ lesson-8-9/
 │   ├── ecr/                 # Репозиторій образів (з ДЗ5)
 │   ├── eks/                 # Кластер (з ДЗ7)
 │   │   ├── eks.tf
-│   │   ├── aws_ebs_csi_driver.tf   # Аддон EBS CSI driver
+│   │   ├── aws_ebs_csi_driver.tf   # Аддон EBS CSI driver (вмикається, коли задано IAM-роль)
 │   │   ├── variables.tf
 │   │   └── outputs.tf
 │   ├── jenkins/             # Helm-установка Jenkins
@@ -141,7 +141,7 @@ Application `django-app`:
 | Що | Чому |
 |---|---|
 | Вузли `t3.medium` × 3 (було `t3.small` × 2) | На t3.small вміщається до 11 подів і 2 ГБ пам'яті. Тепер у кластері системні поди (~14), Argo CD (5), Jenkins (контролер + агент з Kaniko, якому потрібно ~1 ГБ) і застосунок з HPA до 6 подів. t3.medium: до 17 подів і 4 ГБ на вузол |
-| `aws_ebs_csi_driver.tf` | Аддон `aws-ebs-csi-driver` за структурою завдання (див. обмеження нижче) |
+| `aws_ebs_csi_driver.tf` | Аддон `aws-ebs-csi-driver` за структурою завдання. Встановлюється, лише коли задано `ebs_csi_role_arn` (див. обмеження нижче) |
 | Провайдери `helm` і `kubernetes` у кореневому `main.tf` | Авторизація через `aws eks get-token`: токен береться щоразу, тож не протухає під час довгого apply. У модулях лише `required_providers`: модуль із власним блоком `provider` не можна підключати з `depends_on`, а модулям треба чекати на кластер |
 | Тег у чарті `v0` | Образу з таким тегом немає: до першого білда поди застосунку в `ImagePullBackOff`. Білд №1 пушить `v1` і міняє тег, після чого Argo CD розгортає робочу версію. Добре видно, що розгортання робить саме CD-ланцюжок |
 | `image.repository` порожній у чарті | Його передає Argo CD (див. вище) |
@@ -153,10 +153,17 @@ Application `django-app`:
 Проєкт розгортається в спільному навчальному акаунті, де мій IAM-користувач **не має `iam:CreateRole`** і не має access keys. Як і в ДЗ7, кластер працює з готовими ролями `focc-eks-cluster-role` і `focc-eks-managed-node-role`: Terraform їх лише читає, не змінює й не видаляє. Історія рішення — у [README lesson-7](../lesson-7/README.md#чому-готові-ролі-і-чому-не-auto-mode). Для CI/CD це дає ще три наслідки:
 
 1. **Push в ECR із Kaniko.** Зазвичай поду Jenkins дають IAM-роль з правом push (IRSA або Pod Identity), але для цього треба створити роль. Роль вузлів уміє лише pull. Тому Terraform бере тимчасовий токен ECR (`data "aws_ecr_authorization_token"`, діє **12 годин**) і кладе його в Secret `ecr-docker-config`, який монтується в Kaniko як `/kaniko/.docker/config.json`. Якщо токен протух (Kaniko пише `401 Unauthorized`), досить знову виконати `terraform apply`: він візьме новий токен і оновить Secret.
-2. **Jenkins без постійного диска.** Драйверу EBS CSI потрібна роль з `AmazonEBSCSIDriverPolicy`. Аддон встановлюється, але без такої ролі не може створювати диски, тому `persistence.enabled: false`. Налаштування не губляться (їх щоразу відновлює JCasC), губиться лише історія білдів після перезапуску пода Jenkins. Якщо в акаунті знайдеться готова роль для EBS CSI, її ARN можна передати в змінну `ebs_csi_role_arn`:
-   ```bash
-   aws iam list-roles --query "Roles[?contains(RoleName, 'ebs') || contains(RoleName, 'EBS')].RoleName"
+2. **EBS CSI driver вимкнений, Jenkins без постійного диска.** Контролеру драйвера потрібна IAM-роль з `AmazonEBSCSIDriverPolicy` (через IRSA). Перша спроба — аддон без ролі: поди `ebs-csi-node` запустилися, а `ebs-csi-controller` пішов у `CrashLoopBackOff`, аддон завис у `CREATING`. Лог контролера:
    ```
+   Failed health check (verify network connection and IAM credentials): dry-run EC2 API call failed:
+   operation error EC2: DescribeAvailabilityZones, get identity: get credentials: ... no EC2 IMDS role found
+   ```
+   Тобто власної ролі в нього немає, а роль вузла (через IMDS) йому недоступна — і в ній усе одно немає прав на диски. Готових ролей для EBS CSI в акаунті немає:
+   ```bash
+   aws iam list-roles --query "Roles[?contains(RoleName, 'ebs') || contains(RoleName, 'EBS') || contains(RoleName, 'csi') || contains(RoleName, 'CSI')].[RoleName, Arn]" --output table   # порожньо
+   ```
+   Тому аддон видалено (`aws eks delete-addon`), а в коді він вмикається лише разом із роллю: `enable_ebs_csi_driver = var.ebs_csi_role_arn != null`. В акаунті з правом створювати ролі досить передати ARN ролі в `ebs_csi_role_arn`.
+   Наслідок для Jenkins: `persistence.enabled: false`. Налаштування не губляться (їх щоразу відновлює JCasC), губиться лише історія білдів після перезапуску пода Jenkins.
 3. **Токен GitHub** — fine-grained PAT з доступом лише до `goit-devops-argo` (Contents: Read and write) і терміном 7 днів. Передається через змінну середовища `TF_VAR_github_token`, у Git не потрапляє. У стейті Terraform він є (як і будь-які secret-дані Kubernetes), тому стейт у S3 зашифрований.
 
 ## Команди

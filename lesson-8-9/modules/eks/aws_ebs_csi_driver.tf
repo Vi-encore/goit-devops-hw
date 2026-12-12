@@ -1,8 +1,8 @@
 # --- EBS CSI driver: дає Kubernetes диски EBS для PersistentVolume ---
 # Драйверу потрібні права EC2 (CreateVolume, AttachVolume...). Зазвичай це окрема
 # IAM-роль через IRSA, але в навчальному акаунті немає iam:CreateRole.
-# Тому роль можна передати готову (ebs_csi_role_arn); без неї драйвер працює
-# від ролі вузлів, у якої цих прав немає, — і Jenkins запускається без диска (див. README).
+# Тому роль передається готова (ebs_csi_role_arn). Без неї контролер падає в CrashLoopBackOff:
+# "no EC2 IMDS role found" — і аддон ніколи не стає ACTIVE (перевірено, див. README).
 
 resource "aws_eks_addon" "ebs_csi_driver" {
   count = var.enable_ebs_csi_driver ? 1 : 0

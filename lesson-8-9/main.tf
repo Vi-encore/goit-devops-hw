@@ -109,8 +109,9 @@ module "eks" {
   node_min_size      = 2
   node_max_size      = 4
 
-  # EBS CSI driver (роль з правами EC2 — якщо знайдеться готова, див. README)
-  enable_ebs_csi_driver = true
+  # EBS CSI driver — лише з IAM-роллю: без неї контролер падає (немає креденшелів, див. README).
+  # У навчальному акаунті такої ролі немає, тож аддон вимкнений, поки не задано ebs_csi_role_arn.
+  enable_ebs_csi_driver = var.ebs_csi_role_arn != null
   ebs_csi_role_arn      = var.ebs_csi_role_arn
 }
 
