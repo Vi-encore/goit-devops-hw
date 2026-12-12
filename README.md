@@ -4,6 +4,10 @@ Repo for DevOps CI/CD training course in Goit
 # Мій власний мікросервісний проєкт  
 Це репозиторій для навчального проєкту в межах курсу "DevOps CI/CD".  
 
+## Lesson 5 — IaC (Terraform)
+
+Terraform-модулі для AWS (S3 + DynamoDB для стейту, VPC, ECR) — у папці [`lesson-5/`](lesson-5/), документація: [lesson-5/README.md](lesson-5/README.md).
+
 ## Lesson 4 — Django + PostgreSQL + Nginx у Docker
 
 | Сервіс  | Образ                   | Призначення                                       |
