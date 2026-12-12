@@ -2,3 +2,10 @@
 __pycache__/
 *.pyc
 db.sqlite3
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
