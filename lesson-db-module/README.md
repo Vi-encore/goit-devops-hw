@@ -71,7 +71,7 @@ module "rds" {
 | Що змінити | Як |
 |---|---|
 | RDS → Aurora | `use_aurora = true` |
-| PostgreSQL → MySQL (RDS) | `engine = "mysql"`, `engine_version = "8.0.43"` |
+| PostgreSQL → MySQL (RDS) | `engine = "mysql"`, `engine_version = "8.0.46"` |
 | PostgreSQL → MySQL (Aurora) | `engine = "mysql"`, `engine_version = "8.0.mysql_aurora.3.10.1"` |
 | Версію | `engine_version`; для нової major-версії ще `allow_major_version_upgrade = true` |
 | Клас сервера | `instance_class`, напр. `"db.t3.small"` (для Aurora — від `db.t3.medium`) |
@@ -158,6 +158,19 @@ Engine для команди: `postgres`, `mysql`, `aurora-postgresql`, `aurora-
 - **Захист від видалення.** У модулі він увімкнений. У `main.tf` вимкнений, щоб у навчальному середовищі працював `terraform destroy`.
 - **Версія.** Автоматичні minor-оновлення вимкнені, щоб версія в AWS не розходилася з кодом.
 
+## Результат перевірки (22.12.2026)
+
+Перевірено в AWS, регіон `us-west-2`:
+
+| Крок | Результат |
+|---|---|
+| `apply`, `use_aurora = false` | 8 ресурсів, з них 4 — VPC і приватні підмережі. PostgreSQL 17.7 на `db.t3.micro`, статус `available`, без публічного доступу. База створювалась 9 хв |
+| `apply`, `use_aurora = true` | `3 added, 0 changed, 2 destroyed`: замінено лише базу та parameter group, мережа не змінилась. Aurora PostgreSQL 17.7, writer на `db.t3.medium` |
+| Parameter group в обох варіантах | `max_connections = 100`, `log_statement = ddl`, `work_mem = 8192` |
+| `destroy` | Видалено всі 14 ресурсів (разом з S3 і DynamoDB для стейту), зайвого в акаунті не лишилось |
+
+MySQL і `multi_az = true` в AWS не запускались: їх перевірено лише тестами `terraform test` з імітацією провайдера (`mock_provider`).
+
 ## Команди
 
 Потрібні Terraform ≥ 1.10 і AWS CLI з доступом до акаунта. Усі команди — з папки `lesson-db-module/`.
@@ -214,7 +227,7 @@ terraform apply                                              # решта
 ```bash
 sed -i 's/^/# /' backend.tf
 terraform init -migrate-state
-terraform destroy
+terraform destroy                    # для Aurora: terraform destroy -var use_aurora=true
 git checkout backend.tf
 ```
 

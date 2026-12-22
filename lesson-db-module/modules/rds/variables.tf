@@ -27,23 +27,23 @@ variable "engine" {
 }
 
 variable "engine_version" {
-  description = "Повна версія СУБД: 17.7 (PostgreSQL), 8.0.43 (MySQL), 8.0.mysql_aurora.3.10.1 (Aurora MySQL)"
+  description = "Повна версія СУБД: 17.7 (PostgreSQL), 8.0.46 (MySQL), 8.0.mysql_aurora.3.10.1 (Aurora MySQL)"
   type        = string
   default     = "17.7"
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+", var.engine_version))
-    error_message = "engine_version: вкажіть версію повністю, напр. 17.7 або 8.0.43."
+    error_message = "engine_version: вкажіть версію повністю, напр. 17.7 або 8.0.46."
   }
 
   validation {
     condition     = var.engine != "mysql" || startswith(var.engine_version, "8.")
-    error_message = "Для engine = mysql задайте версію MySQL, напр. 8.0.43."
+    error_message = "Для engine = mysql задайте версію MySQL, напр. 8.0.46."
   }
 
   validation {
     condition     = var.engine != "mysql" || var.use_aurora == strcontains(var.engine_version, "mysql_aurora")
-    error_message = "Для Aurora MySQL версія має вигляд 8.0.mysql_aurora.3.10.1, для звичайного MySQL — 8.0.43."
+    error_message = "Для Aurora MySQL версія має вигляд 8.0.mysql_aurora.3.10.1, для звичайного MySQL — 8.0.46."
   }
 }
 
