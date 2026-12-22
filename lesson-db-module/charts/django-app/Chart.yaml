@@ -1,0 +1,6 @@
+apiVersion: v2
+name: django-app
+description: Django-застосунок з ДЗ4 (образ з ECR) + PostgreSQL, Service LoadBalancer і HPA
+type: application
+version: 0.1.0      # версія самого чарта
+appVersion: "v1"    # версія застосунку (тег образу за замовчуванням)

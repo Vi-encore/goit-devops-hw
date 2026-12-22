@@ -1,0 +1,25 @@
+# Репозиторії, які Argo CD має знати (публічні — без пароля)
+repositories:
+  - name: gitops-repo
+    url: https://github.com/<user>/<gitops-repo>.git
+
+# Застосунки: що (repoURL + path), звідки (targetRevision) і куди (namespace) розгортати.
+# Terraform передає свої значення (argo_cd.tf), тут — приклад структури.
+applications:
+  - name: django-app
+    repoURL: https://github.com/<user>/<gitops-repo>.git
+    targetRevision: main
+    path: charts/django-app
+    namespace: django
+    helm:
+      parameters:
+        - name: image.repository
+          value: <ecr-url>
+
+# Синхронізація для всіх застосунків
+syncPolicy:
+  automated:
+    prune: true      # видаляти з кластера те, що прибрали з Git
+    selfHeal: true   # повертати ручні зміни в кластері до стану з Git
+  syncOptions:
+    - CreateNamespace=true

@@ -4,6 +4,10 @@ Repo for DevOps CI/CD training course in Goit
 # Мій власний мікросервісний проєкт  
 Це репозиторій для навчального проєкту в межах курсу "DevOps CI/CD".  
 
+## Lesson DB Module — Terraform-модуль для баз даних
+
+Універсальний модуль `rds`: звичайна RDS або Aurora-кластер за прапорцем `use_aurora` — у папці [`lesson-db-module/`](lesson-db-module/), документація: [lesson-db-module/README.md](lesson-db-module/README.md).
+
 ## Lesson 8-9 — CI/CD: Jenkins + Argo CD
 
 Jenkins (Kaniko → ECR → тег у GitOps-репозиторії) і Argo CD (автосинхронізація Helm-чарта) в EKS, усе встановлює Terraform — у папці [`lesson-8-9/`](lesson-8-9/), документація зі схемою CI/CD: [lesson-8-9/README.md](lesson-8-9/README.md).

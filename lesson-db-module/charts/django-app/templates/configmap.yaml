@@ -1,0 +1,12 @@
+# Змінні середовища для Django (і для PostgreSQL: POSTGRES_DB, POSTGRES_USER)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+data:
+  {{- range $key, $value := .Values.config }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+  {{- if .Values.postgres.enabled }}
+  POSTGRES_HOST: {{ printf "%s-postgres" .Release.Name | quote }}
+  {{- end }}

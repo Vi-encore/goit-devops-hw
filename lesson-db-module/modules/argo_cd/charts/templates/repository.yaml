@@ -1,0 +1,14 @@
+{{- range .Values.repositories }}
+---
+# Репозиторій для Argo CD — це Secret з міткою secret-type: repository
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: {{ .url }}
+{{- end }}
