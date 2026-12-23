@@ -82,6 +82,23 @@ GitOps-репозиторій окремий, щоб коміти Jenkins не �
 | `enable_irsa` | Terraform створює OIDC-провайдер і ролі; Kaniko входить в ECR від імені ролі | Kaniko отримує тимчасовий токен ECR на 12 годин; новий дає повторний `terraform apply` |
 | `enable_persistence` | EBS CSI driver, диски для Jenkins і Prometheus | Дисків немає: після перезапуску пода зникають історія білдів і метрики. Налаштування Jenkins відновлює JCasC |
 
+### Чому проєкт запущено без IRSA
+
+Правильний спосіб дати подам доступ до AWS — IRSA: под отримує власну IAM-роль через свій ServiceAccount, без ключів і паролів. У коді це реалізовано й увімкнено за замовчуванням:
+
+| Роль | Хто її отримує | Що дозволяє | Де в коді |
+|---|---|---|---|
+| `…-ebs-csi-role` | контролер EBS CSI driver | створювати й підключати диски EBS | `modules/eks/aws_ebs_csi_driver.tf` |
+| `…-jenkins-agent-role` | агенти Jenkins (Kaniko) | push лише в ECR-репозиторій проєкту | `modules/jenkins/jenkins.tf` |
+
+Щоб створити ці ролі, потрібне право `iam:CreateRole`, а в навчальному акаунті його немає. Готових ролей для EBS CSI driver там теж немає. Тому під час запуску:
+
+- кластер і вузли працювали з готовими ролями акаунта `focc-eks-cluster-role` і `focc-eks-managed-node-role`; Terraform їх лише читає, не змінює й не видаляє;
+- Kaniko входив в ECR з тимчасовим токеном на 12 годин;
+- Jenkins і Prometheus працювали без постійних дисків.
+
+В акаунті з повними правами `terraform.tfvars` не потрібен: ролі, IRSA і диски Terraform створить сам.
+
 Без IAM-ролі EBS CSI driver не запускається: контролер падає з `no EC2 IMDS role found`. Тому Terraform не дозволяє ввімкнути диски без ролі.
 
 ## Запуск
@@ -114,6 +131,8 @@ terraform apply
 git checkout backend.tf                   # перенести стейт у S3
 terraform init -migrate-state
 ```
+
+Якщо другий `apply` зупиниться з `the server has asked for the client to provide credentials`, запустіть його ще раз: Terraform продовжить із того ж місця.
 
 ### 3. Стан ресурсів
 
@@ -168,12 +187,19 @@ kubectl delete deployment load -n django   # за ~5 хв повертаєтьс
 ```bash
 kubectl delete application django-app -n argocd    # разом із LoadBalancer застосунку
 kubectl get svc -n django                          # має бути порожньо
+kubectl delete prometheus --all -n monitoring      # поки працює його оператор
 terraform destroy -target=module.argo_cd -target=module.jenkins -target=module.monitoring
 
 sed -i 's/^/# /' backend.tf                        # стейт назад у локальний файл
 terraform init -migrate-state
 terraform destroy
 git checkout backend.tf
+```
+
+Prometheus видаляємо окремо, бо Helm може прибрати оператор раніше за об'єкт `Prometheus`. Тоді той лишається з finalizer, який уже нікому зняти, і `destroy` зависає. Якщо це сталося, finalizer можна зняти вручну й повторити `destroy`:
+
+```bash
+kubectl patch prometheus kube-prometheus-stack-prometheus -n monitoring --type=merge -p '{"metadata":{"finalizers":null}}'
 ```
 
 `terraform destroy` видаляє і бакет зі стейтом, і таблицю блокувань, тому наступний запуск знову починається з кроку 2.
@@ -190,12 +216,19 @@ terraform init -backend=false && terraform test
 
 `terraform test` перевіряє обидва режими з mock-провайдерами: які ролі й диски створюються, перемикання на Aurora, відмову від небезпечних налаштувань.
 
-## Що перевірено
+## Результат перевірки (23.12.2026)
 
-| Що | Як |
+Проєкт розгорнуто в навчальному акаунті: `enable_irsa = false`, `enable_persistence = false`.
+
+| Крок | Результат |
 |---|---|
-| Конфігурація Terraform, обидва режими | `terraform validate`, `terraform test` |
-| Helm-чарти | `helm lint`, `helm template` |
-| Django + PostgreSQL | `docker compose` |
-| Розгортання в AWS | ще не запускалося |
-| IRSA, EBS CSI driver, диски | лише `terraform test`: в навчальному акаунті немає прав на створення ролей |
+| `terraform apply` | 21 ресурс (VPC, EKS), потім ще 26 (RDS, ECR, S3, Jenkins, Argo CD, моніторинг). Останній із них, `argo_apps`, створився з повторного `apply` |
+| Кластер | 3 вузли `Ready`, по одному в кожній зоні доступності |
+| Застосунок | Django працює з RDS PostgreSQL 17.7, в Argo CD `Synced` / `Healthy` |
+| `port-forward` | Jenkins, Argo CD і Grafana відповідають `200` |
+| CI/CD | `git push` о 16:23:37 → білд #2 сам, тег у GitOps-репозиторії о 16:24:47 → синхронізація Argo CD о 16:27:25 → нова версія на сайті. Разом ~4 хв без ручних дій |
+| Автомасштабування | Під навантаженням HPA збільшив кількість подів 2 → 4 → 6, після нього повернув до 2. Перезапусків немає |
+| Моніторинг | Дашборди кластера й застосунку показують дані, на них видно роботу HPA |
+| `terraform destroy` | Усе видалено. Видалення Prometheus зависло на finalizer; після його зняття `destroy` завершився |
+
+**Не перевірено в кластері:** IRSA, EBS CSI driver і диски, бо в навчальному акаунті немає прав на створення ролей; режим Aurora в цьому проєкті. Їхню конфігурацію перевіряє лише `terraform test`.
