@@ -21,6 +21,7 @@ def index(request):
   <h1>Django + PostgreSQL</h1>
   <p>✅ Django працює</p>
   <p>{db_line}</p>
+  <p>🗄️ База даних: Amazon RDS</p>
   <p>🚀 Розгорнуто через CI/CD: Jenkins → ECR → Argo CD</p>
 </body>
 </html>"""
