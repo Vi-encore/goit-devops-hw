@@ -1,0 +1,55 @@
+# Конфігурація kube-prometheus-stack. Це шаблон Terraform (templatefile).
+
+grafana:
+  fullnameOverride: grafana   # Service зветься просто grafana
+  service:
+    type: ${service_type}   # ClusterIP — доступ через port-forward
+    loadBalancerSourceRanges: ${allowed_cidrs}   # діє лише для LoadBalancer
+    port: 80
+  admin:
+    existingSecret: ${grafana_admin_secret}
+  sidecar:
+    datasources:
+      alertmanager:
+        enabled: false   # Alertmanager вимкнений нижче — джерело вело б у нікуди
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+
+prometheus:
+  prometheusSpec:
+    retention: ${retention}
+    resources:
+      requests:
+        cpu: 200m
+        memory: 768Mi
+%{ if persistence_enabled ~}
+    # Метрики на диску EBS; диск видаляється разом із Prometheus
+    persistentVolumeClaimRetentionPolicy:
+      whenDeleted: Delete
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: ${storage_class}
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 10Gi
+%{ endif ~}
+
+# Сповіщення нікуди надсилати — менше подів на вузлах
+alertmanager:
+  enabled: false
+
+# В EKS цими компонентами керує AWS, їхні метрики недоступні.
+# Без вимкнення Prometheus показував би їх як "down" і створював хибні тривоги.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+# kube-proxy в EKS віддає метрики лише на 127.0.0.1 вузла
+kubeProxy:
+  enabled: false

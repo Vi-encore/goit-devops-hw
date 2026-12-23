@@ -1,0 +1,13 @@
+# Кастомна конфігурація Argo CD (решта — значення чарта за замовчуванням)
+
+# UI працює по HTTPS із самопідписаним сертифікатом — браузер покаже попередження
+server:
+  service:
+    type: ${service_type}   # ClusterIP — доступ до UI через port-forward
+    loadBalancerSourceRanges: ${allowed_cidrs}   # діє лише для LoadBalancer
+
+# Не потрібні для проєкту — менше подів на вузлах
+dex:
+  enabled: false          # вхід через GitHub/SSO; лишаємо логін admin
+notifications:
+  enabled: false

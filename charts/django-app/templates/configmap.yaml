@@ -1,0 +1,9 @@
+# Змінні середовища для Django (усе, крім паролів)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+data:
+  {{- range $key, $value := .Values.config }}
+  {{ $key }}: {{ required (printf "Вкажіть config.%s" $key) $value | quote }}
+  {{- end }}

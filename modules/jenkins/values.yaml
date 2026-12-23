@@ -1,0 +1,85 @@
+# Конфігурація Jenkins. Це шаблон Terraform (templatefile):
+# Змінні з Terraform підставляються в місцях з одним знаком долара;
+# подвійний долар Terraform перетворює на один — це змінні для Jenkins (JCasC).
+
+controller:
+  # ClusterIP — без публічної адреси, доступ через port-forward
+  serviceType: ${service_type}
+  loadBalancerSourceRanges: ${allowed_cidrs}   # діє лише для LoadBalancer
+  servicePort: 8080
+  targetPort: 8080
+
+  # Плагіни понад стандартні (kubernetes, workflow-aggregator, git, configuration-as-code)
+  additionalPlugins:
+    - job-dsl:3759.v91c1108cc4dd   # створення джоби з коду (розділ jobs нижче)
+    - pipeline-stage-view:2.41       # таблиця етапів на сторінці джоби
+
+  # GitHub-токен із Kubernetes Secret -> змінні JCasC $${github-credentials-*}
+  additionalExistingSecrets:
+    - name: github-credentials
+      keyName: username
+    - name: github-credentials
+      keyName: token
+
+  JCasC:
+    configScripts:
+      # Креденшел, з яким пайплайн пушить у GitOps-репозиторій
+      credentials: |
+        credentials:
+          system:
+            domainCredentials:
+              - credentials:
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: github-token
+                      description: GitHub token for GitOps repo
+                      username: $${github-credentials-username}
+                      password: $${github-credentials-token}
+
+      # Pipeline-джоба: бере Jenkinsfile з репозиторію застосунку.
+      # Параметри — значення з Terraform, у Jenkinsfile вони доступні як змінні середовища.
+      jobs: |
+        jobs:
+          - script: |
+              pipelineJob('django-ci') {
+                description('Kaniko build -> ECR -> update image tag in GitOps repo')
+                parameters {
+                  stringParam('ECR_REPOSITORY', '${ecr_repository_url}', 'ECR repository URL')
+                  stringParam('GITOPS_REPO_URL', '${gitops_repo_url}', 'GitOps repo watched by Argo CD')
+                  stringParam('GITOPS_BRANCH', '${gitops_branch}', 'Branch to push the new tag to')
+                  stringParam('CHART_PATH', '${chart_path}', 'Chart path in the GitOps repo')
+                }
+                properties {
+                  pipelineTriggers {
+                    triggers {
+                      pollSCM { scmpoll_spec('H/5 * * * *') }
+                    }
+                  }
+                }
+                definition {
+                  cpsScm {
+                    scm {
+                      git {
+                        remote { url('${app_repo_url}') }
+                        branches('*/${app_repo_branch}')
+                      }
+                    }
+                    scriptPath('${jenkinsfile_path}')
+                  }
+                }
+              }
+
+# Агенти запускаються як поди в цьому ж namespace (Kubernetes cloud налаштовує чарт).
+# Под агента (kaniko + git) описаний у Jenkinsfile і працює під цим ServiceAccount.
+# З IRSA анотація прив'язує до нього IAM-роль для push в ECR.
+serviceAccountAgent:
+  create: true
+  name: ${agent_service_account}
+  annotations: ${agent_annotations}
+
+# Диск EBS для JENKINS_HOME. Без нього налаштування не губляться (їх відновлює JCasC),
+# губиться лише історія білдів.
+persistence:
+  enabled: ${persistence_enabled}
+  storageClass: ${storage_class}
+  size: 8Gi

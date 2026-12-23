@@ -1,0 +1,16 @@
+# cp terraform.tfvars.example terraform.tfvars   (terraform.tfvars — у .gitignore)
+#
+# Токен GitHub сюди не пишемо, а передаємо змінною середовища:
+#   read -rs TF_VAR_github_token && export TF_VAR_github_token
+
+# --- Навчальний акаунт: немає прав iam:CreateRole ---
+# В акаунті з повними правами ці чотири рядки не потрібні: ролі й диски Terraform створить сам.
+enable_irsa           = false                   # push в ECR — тимчасовим токеном (12 год)
+enable_persistence    = false                   # без ролі EBS CSI driver не працює
+eks_cluster_role_name = "focc-eks-cluster-role" # готові ролі акаунта: лише читаємо
+eks_node_role_name    = "focc-eks-managed-node-role"
+
+# --- Якщо port-forward недоступний (напр. у CloudShell) ---
+# Публічні адреси Jenkins, Argo CD і Grafana — лише для своєї IP:
+# ui_service_type  = "LoadBalancer"
+# ui_allowed_cidrs = ["203.0.113.10/32"]
